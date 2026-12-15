@@ -208,6 +208,31 @@ def test_participation(api, app):
     assert "Ananya" not in r.get_data(as_text=True)  # no student identities
 
 
+def test_unmet_needs_compare_students_with_mentor_capacity(api, app):
+    admin = api.admin(app)
+
+    def need(topic="Entrepreneurship"):
+        topics = api.get("/api/admin/participation", admin).get_json()["topics"]
+        t = next(t for t in topics if t["topic"] == topic)
+        return t["students"], t["mentors"], t["slots"], t["unmet"]
+
+    api.register("student", "Incomplete Student")  # no profile yet: not counted
+    assert need() == (0, 0, 0, 0)
+    _, first = api.student("First Student", careerGoal="Entrepreneurship")
+    assert need() == (1, 0, 0, 1)  # unmet although nobody could send a request
+    api.mentor(app, "Unapproved Mentor", approve=False, mentoringArea="Entrepreneurship")
+    api.mentor(app, "Jobs Mentor", mentoringArea="Jobs")
+    assert need() == (1, 0, 0, 1)
+    m_token, _ = api.mentor(app, "Founder Mentor", mentoringArea="Entrepreneurship")
+    api.put("/api/mentor/availability", m_token, {"maxMentees": 1})
+    assert need() == (1, 1, 1, 0)  # capacity equal to demand is enough
+    api.student("Second Student", careerGoal="Entrepreneurship")
+    assert need() == (2, 1, 1, 1)
+    body = {"role": "student", "accountStatus": "suspended"}
+    api.patch(f"/api/admin/users/{first['studentId']}/status", admin, body)
+    assert need() == (1, 1, 1, 0)
+
+
 # ---------------------------------------------------------------- concerns
 
 @pytest.fixture

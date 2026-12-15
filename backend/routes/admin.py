@@ -475,8 +475,9 @@ def overview():
 def participation():
     """GET /api/admin/participation -> aggregated analytics (no student identities)
 
-    Monthly series cover the last 6 months. `topics` are the career goals: all-time requests against
-    the capacity declared by the mentors in that area, plus the topic's own monthly series.
+    Monthly series cover the last 6 months. `topics` are the career goals. Demand is the number of
+    students with that goal (not requests: without a mentor there is nobody to send a request to) and
+    supply is the capacity declared by the mentors in that area. `unmet` is how many students exceed it.
     """
     active = _active_by_mentor()
     mentors = [m for m in _approved_mentors() if mentor_is_discoverable(m)]
@@ -490,6 +491,14 @@ def participation():
     for m in mentors:
         mentor_count[m.mentoring_areas] += 1
         slots[m.mentoring_areas] += m.max_mentees
+    # Same rule as for mentors: active account and complete profile.
+    student_count = Counter(
+        s.career_goal
+        for s in Student.query.join(User).filter(
+            User.account_status == AccountStatus.ACTIVE, Student.career_goal.isnot(None)
+        )
+        if is_profile_complete(s.user)
+    )
 
     capacity = sum(m.max_mentees for m in mentors)
     used = sum(len(active[m.mentor_id]) for m in mentors)
@@ -514,8 +523,10 @@ def participation():
             {
                 "topic": goal.goal_name,
                 "requests": total_requests[goal.id],
+                "students": student_count[goal.id],
                 "mentors": mentor_count[goal.id],
                 "slots": slots[goal.id],
+                "unmet": max(0, student_count[goal.id] - slots[goal.id]),
                 "monthlyRequests": _series(requests, months, goal.id),
                 "monthlyCompleted": _series(completed, months, goal.id),
             }

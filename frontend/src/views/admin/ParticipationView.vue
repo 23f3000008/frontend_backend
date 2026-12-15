@@ -36,28 +36,28 @@
 
       <div class="card fade-up">
         <div class="card-head">
-          <div><h3>Unmet needs</h3><p class="small muted">Demand vs mentor availability by topic</p></div>
+          <div><h3>Unmet needs</h3><p class="small muted">Students looking for guidance in each career goal vs the capacity of its mentors</p></div>
         </div>
-        <div v-if="gap" class="notice notice-warning mb"><TriangleAlert /> <span><b>{{ gap.topic }}: high demand, limited mentor capacity.</b> Consider requesting more mentors for this topic.</span></div>
+        <div v-for="t in gaps" :key="t.topic" class="notice notice-warning mb"><TriangleAlert /> <span><b>{{ t.topic }}: {{ gapText(t) }}</b> Consider adding more mentors for this topic.</span></div>
         <div class="table-wrap">
           <table class="table">
-            <thead><tr><th>Mentoring topic</th><th>Requests</th><th>Mentors</th><th>Capacity (slots)</th><th>Demand vs availability</th><th>Status</th></tr></thead>
+            <thead><tr><th>Mentoring topic</th><th>Students</th><th>Mentors</th><th>Capacity (slots)</th><th>Demand vs availability</th><th>Status</th></tr></thead>
             <tbody>
               <tr v-for="t in topics" :key="t.topic">
                 <td><b>{{ t.topic }}</b></td>
-                <td>{{ t.requests }}</td>
+                <td>{{ t.students }}</td>
                 <td>{{ t.mentors }}</td>
                 <td>{{ t.slots }}</td>
                 <td class="vs">
-                  <div class="vs-bar"><span class="r" :style="{ width: (t.requests / maxReq) * 100 + '%' }" /></div>
-                  <div class="vs-bar"><span class="c" :style="{ width: (t.slots / maxReq) * 100 + '%' }" /></div>
+                  <div class="vs-bar"><span class="r" :style="{ width: (t.students / maxDemand) * 100 + '%' }" /></div>
+                  <div class="vs-bar"><span class="c" :style="{ width: (t.slots / maxDemand) * 100 + '%' }" /></div>
                 </td>
                 <td><span class="badge" :class="level(t).cls">{{ level(t).label }}</span></td>
               </tr>
             </tbody>
           </table>
         </div>
-        <div class="flex gap-4 small muted mt-3"><span class="key"><i class="r" /> Requests</span><span class="key"><i class="c" /> Mentor capacity</span></div>
+        <div class="flex gap-4 small muted mt-3"><span class="key"><i class="r" /> Students</span><span class="key"><i class="c" /> Mentor capacity</span></div>
       </div>
 
       <div class="card fade-up">
@@ -113,15 +113,15 @@ const done = computed(() => (selected.value?.monthlyCompleted || d.value.complet
 const chartKey = computed(() => range.value + topic.value)
 
 const topics = computed(() => d.value.topics.filter((t) => !topic.value || t.topic === topic.value))
-const maxReq = computed(() => Math.max(1, ...d.value.topics.map((t) => Math.max(t.requests, t.slots))))
-const gap = computed(() => topics.value.find((t) => t.requests / t.slots > 3))
+const maxDemand = computed(() => Math.max(1, ...d.value.topics.map((t) => Math.max(t.students, t.slots))))
 
-function level(t) {
-  const r = t.requests / t.slots
-  if (r > 3) return { label: 'High demand · low availability', cls: 'badge-danger' }
-  if (r > 1.4) return { label: 'Moderate demand', cls: 'badge-warning' }
-  return { label: 'Balanced', cls: 'badge-success' }
-}
+// unmet = students with this career goal beyond the total capacity of its mentors
+const gaps = computed(() => topics.value.filter((t) => t.unmet > 0).sort((a, b) => b.unmet - a.unmet))
+const students = (count) => `${count} student${count === 1 ? '' : 's'}`
+const gapText = (t) =>
+  t.mentors ? `${students(t.students)} for ${t.slots} mentor slot${t.slots === 1 ? '' : 's'}.` : `${students(t.students)} looking for guidance, but no mentor yet.`
+const level = (t) =>
+  t.unmet > 0 ? { label: `Unmet · ${students(t.unmet)}`, cls: 'badge-danger' } : { label: 'Balanced', cls: 'badge-success' }
 const avColor = (m) => {
   const free = 1 - m.current / m.capacity
   return free === 0 ? '#d32f2f' : free < 0.35 ? '#d5a64a' : '#2e7d32'

@@ -2358,10 +2358,17 @@ components:
           type: string
         requests:
           type: integer
+        students:
+          type: integer
+          description: Active students with a complete profile and this career goal.
         mentors:
           type: integer
         slots:
           type: integer
+          description: Total capacity (maximum mentees) of the mentors in this area.
+        unmet:
+          type: integer
+          description: Students beyond the mentors' capacity (0 = balanced).
         monthlyRequests:
           type: array
           items:
