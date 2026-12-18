@@ -21,7 +21,6 @@
           <div class="welcome">
             <p class="small">
               Hi {{ firstName }}! I can explain how to do things in MentorConnect, step by step.
-              <span class="muted">I can't make changes for you: you always do the steps yourself.</span>
             </p>
             <p v-if="pageLabel" class="tiny muted ctx"><MapPin /> You're on <b>{{ pageLabel }}</b></p>
           </div>
@@ -130,7 +129,7 @@ const contextual = computed(() => {
 })
 
 const statusText = computed(() =>
-  assistant.available === false ? 'Offline right now' : assistant.available ? 'Online · answers from the MentorConnect guide' : 'Connecting…'
+  assistant.available === false ? 'Offline right now' : assistant.available ? 'Online' : 'Connecting…'
 )
 const statusClass = computed(() => (assistant.available === false ? 'off' : assistant.available ? 'on' : ''))
 
