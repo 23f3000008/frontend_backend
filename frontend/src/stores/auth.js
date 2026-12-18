@@ -2,6 +2,7 @@ import { defineStore } from 'pinia'
 import { authApi } from '@/api'
 import { storage } from '@/api/client'
 import { disconnectLive } from '@/composables/useLiveChat'
+import { resetAssistant } from '@/composables/useAssistant'
 
 const HOME = { student: '/student', mentor: '/mentor', admin: '/admin' }
 // Profile-completion page per role. Until the backend says the profile is complete,
@@ -59,6 +60,7 @@ export const useAuthStore = defineStore('auth', {
     },
     logout() {
       disconnectLive()
+      resetAssistant() // forget the AI guide conversation
       this.token = null
       this.user = null
       storage.remove('mc_token')

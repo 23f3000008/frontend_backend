@@ -66,6 +66,10 @@ tags:
     description: Mentor applications, directories, account status, analytics and concerns
   - name: Public
     description: Landing page and resources
+  - name: Reports
+    description: Students and mentors report a concern about their mentor or mentee
+  - name: AI Assistant
+    description: In-app guidance chatbot (RAG over the MentorConnect guides, answered by Qwen3 via Ollama)
 
 security:
   - bearerAuth: []
@@ -2098,6 +2102,231 @@ paths:
                 items:
                   $ref: '#/components/schemas/FeaturedMentor'
 
+  # ------------------------------------------------------------------ reporting a concern
+  /api/reports:
+    get:
+      tags: [Reports]
+      summary: Who the user can report, the reasons, and the user's own reports
+      description: |
+        Role: student or mentor (complete profile; mentors must be approved). A student can report their
+        current and past mentors, a mentor their current and past mentees.
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  reasons:
+                    type: array
+                    items:
+                      type: string
+                  reportable:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        mentorshipId:
+                          type: integer
+                        name:
+                          type: string
+                        avatar:
+                          type: string
+                          nullable: true
+                        role:
+                          type: string
+                        status:
+                          type: string
+                          enum: [active, completed, ended]
+                        startDate:
+                          type: string
+                        endDate:
+                          type: string
+                          nullable: true
+                  reports:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/UserReport'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+    post:
+      tags: [Reports]
+      summary: Report a mentor or mentee to the programme admin
+      description: |
+        Role: student or mentor. The reported user is the other side of the given mentorship, which must be
+        the user's own. The report appears in GET /api/admin/concerns with status Open.
+        One open (Open / Under review) report per person at a time.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [mentorshipId, reason, details]
+              properties:
+                mentorshipId:
+                  type: integer
+                reason:
+                  type: string
+                  description: One of the reasons from GET /api/reports
+                details:
+                  type: string
+                  minLength: 20
+                  maxLength: 2000
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserReport'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: An open report about this person already exists
+
+  # ------------------------------------------------------------------ AI guidance assistant
+  /api/ai/chat:
+    post:
+      tags: [AI Assistant]
+      summary: Ask the MentorConnect Guide how to do something
+      description: |
+        Any signed-in student, mentor or admin (no profile gate). The answer explains how the user can
+        do things themselves; the assistant never performs actions and has no access to user data.
+        The user's role is taken from the token: retrieval only searches guides for that role.
+        Send the returned `conversationId` back to ask follow-up questions (the server keeps the last
+        few turns in memory for `AI_CONVERSATION_TTL_MINUTES`). An unknown, expired or foreign id starts
+        a new conversation. At most 20 messages per user per minute.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [message]
+              properties:
+                message:
+                  type: string
+                  maxLength: 1000
+                  example: How do I find a mentor?
+                conversationId:
+                  type: string
+                  description: From an earlier answer (`conversation_id` is accepted too).
+                page:
+                  type: string
+                  description: Current frontend route name, e.g. `find-mentors`. Context only; ignored if it is not one of the user's pages.
+                  example: find-mentors
+      responses:
+        '200':
+          description: The answer
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  conversationId:
+                    type: string
+                  response:
+                    type: string
+                    description: Light markdown (numbered steps, **bold** UI names).
+                    example: "1. Click **Find Mentors** in the sidebar.\n2. Click **View profile** on a mentor card."
+                  sources:
+                    type: array
+                    description: Guides the answer is based on (empty for fixed answers such as greetings).
+                    items:
+                      type: object
+                      properties:
+                        title:
+                          type: string
+                          example: Finding a mentor
+                        source:
+                          type: string
+                          example: student/finding-mentors.md
+        '400':
+          description: Empty or too long message, or the body is not a JSON object
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '429':
+          description: More than 20 messages in a minute
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '500':
+          description: The knowledge base could not be searched
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '502':
+          description: The language model failed or timed out
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          description: Assistant turned off or not installed, Ollama not reachable, or the model is not pulled
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
+  /api/ai/chat/{conversationId}:
+    delete:
+      tags: [AI Assistant]
+      summary: Clear a conversation
+      description: Forgets the user's own conversation. Idempotent; another user's id is ignored.
+      parameters:
+        - name: conversationId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Cleared
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MessageResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /api/ai/status:
+    get:
+      tags: [AI Assistant]
+      summary: Is the assistant available?
+      description: "`available` is true when Ollama answers and the configured model is pulled."
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  enabled:
+                    type: boolean
+                  available:
+                    type: boolean
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
 components:
   securitySchemes:
     bearerAuth:
@@ -2427,6 +2656,12 @@ components:
           type: string
         mentor:
           type: string
+        reporter:
+          type: string
+        reportedUser:
+          type: string
+        reportedRole:
+          type: string
         details:
           type: string
         notes:
@@ -2435,6 +2670,28 @@ components:
           type: array
           items:
             type: object
+
+    UserReport:
+      type: object
+      properties:
+        id:
+          type: integer
+        reason:
+          type: string
+        details:
+          type: string
+        reportedUser:
+          type: string
+        reportedRole:
+          type: string
+          enum: [student, mentor]
+        mentorshipId:
+          type: integer
+          nullable: true
+        reportedOn:
+          type: string
+        status:
+          $ref: '#/components/schemas/ConcernStatus'
 
     Resource:
       type: object

@@ -73,6 +73,9 @@
         </RouterView>
       </main>
     </div>
+
+    <!-- AI guidance assistant: floating button on every dashboard page -->
+    <AiAssistant />
   </div>
 </template>
 
@@ -86,6 +89,7 @@ import {
 } from '@lucide/vue'
 import AppLogo from './AppLogo.vue'
 import UiAvatar from '@/components/ui/UiAvatar.vue'
+import AiAssistant from '@/components/assistant/AiAssistant.vue'
 import { useAuthStore } from '@/stores/auth'
 import { connectLive, unreadCount } from '@/composables/useLiveChat'
 
@@ -109,7 +113,8 @@ const NAV = {
     { to: '/student/mentors', label: 'Find Mentors', icon: Search },
     { to: '/student/requests', label: 'My Requests', icon: Inbox },
     { to: '/student/messages', label: 'Messages', icon: MessageSquare },
-    { to: '/student/resources', label: 'Resources', icon: BookOpen }
+    { to: '/student/resources', label: 'Resources', icon: BookOpen },
+    { to: '/student/report', label: 'Report a Concern', icon: Flag }
   ],
   mentor: [
     { to: '/mentor', label: 'Dashboard', icon: LayoutDashboard, exact: true },
@@ -119,7 +124,8 @@ const NAV = {
     { to: '/mentor/mentees', label: 'My Mentees', icon: Users },
     { to: '/mentor/messages', label: 'Messages', icon: MessageSquare },
     { to: '/mentor/sessions', label: 'Sessions', icon: NotebookPen },
-    { to: '/mentor/resources', label: 'Resources', icon: BookOpen }
+    { to: '/mentor/resources', label: 'Resources', icon: BookOpen },
+    { to: '/mentor/report', label: 'Report a Concern', icon: Flag }
   ],
   admin: [
     { to: '/admin', label: 'Overview', icon: LayoutDashboard, exact: true },

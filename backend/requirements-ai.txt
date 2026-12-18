@@ -1,0 +1,10 @@
+# AI guidance assistant (optional). Installs the embedding model library and the vector store
+# on top of the normal requirements. Without these, MentorConnect works as before and the
+# assistant answers "not available".
+#
+#   pip install -r requirements-ai.txt
+#
+# sentence-transformers pulls in PyTorch (CPU build by default, about 1 GB on disk).
+-r requirements.txt
+chromadb==1.5.9
+sentence-transformers==5.6.0

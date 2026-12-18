@@ -17,9 +17,10 @@ This is the REST API behind MentorConnect, built with **Flask 3**, **Flask-SQLAl
 7. [Authentication and roles](#authentication-and-roles)
 8. [Email reminders](#email-reminders)
 9. [Live chat and read receipts](#live-chat-and-read-receipts)
-10. [API overview](#api-overview)
-11. [Tests](#tests)
-12. [Code layout](#code-layout)
+10. [AI guidance assistant](#ai-guidance-assistant)
+11. [API overview](#api-overview)
+12. [Tests](#tests)
+13. [Code layout](#code-layout)
 
 ---
 
@@ -27,6 +28,7 @@ This is the REST API behind MentorConnect, built with **Flask 3**, **Flask-SQLAl
 
 - **Python 3.12.** 3.10 or newer should work.
 - pip. The Python packages are pinned in [`requirements.txt`](requirements.txt): Flask, Flask-SQLAlchemy, Flask-Cors, PyJWT, python-dotenv, requests and pytest.
+- Optional, for the [AI guidance assistant](#ai-guidance-assistant): [`requirements-ai.txt`](requirements-ai.txt) (ChromaDB, Sentence Transformers) and [Ollama](https://ollama.com) with `qwen3:4b`.
 - No database server is needed. SQLite is built into Python.
 
 ---
@@ -119,6 +121,7 @@ Run these with the virtual environment active, from `backend/`.
 | `flask --app app run --debug` | Starts the development server on port 5000. |
 | `flask --app app migrate` | Adds missing columns to an existing database. This also happens automatically on start-up. |
 | `flask --app app reset-db` | **Deletes all data**, recreates the tables and seeds again. |
+| `flask --app app ai-index [--force]` | Builds or refreshes the AI assistant's knowledge index from `ai_assistant/knowledge/`. |
 | `flask --app app send-reminders` | Sends the meeting reminder emails that are due right now. Use it from cron or Task Scheduler. |
 
 ---
@@ -218,6 +221,150 @@ The `.../updates` endpoints are still there. The frontend calls them once after 
 
 ---
 
+## AI guidance assistant
+
+The **MentorConnect Guide** is the floating question-mark button on every dashboard page. It answers "how do I…" questions ("How do I find a mentor?", "How do I update my availability?") with step-by-step instructions based on the app's real pages and buttons, and adapts its answers to the user's role.
+
+It is an **informational assistant only**. It has no tools, never reads or changes MentorConnect data, and never performs an action. At most it tells the user which page and button to use.
+
+The assistant is **optional**. Without its packages or without Ollama, the rest of MentorConnect works as before, and the assistant answers "not available right now".
+
+### How it works
+
+```
+question ──► POST /api/ai/chat ──► role from the JWT user (never from the request)
+                                   │
+              guardrails ◄─────────┤  clean input · refuse prompt injection · greetings
+                                   ▼
+        bge-small-en-v1.5 query embedding ──► ChromaDB search WHERE role_<role> = true
+                                   │          (only guides for the user's role; similarity ≥ AI_MIN_RELEVANCE)
+                                   ▼
+     no relevant guide? ──► "I couldn't find anything about that…" (the model is not asked)
+                                   │
+                                   ▼
+   system prompt (rules + role + sidebar + current page) + last turns + guides + question
+                                   │
+                                   ▼
+          Qwen3 4B via Ollama /api/chat (reasoning in a separate field, discarded)
+                                   │
+                                   ▼
+  citations of the prompt removed · answer claims to have *done* something? ──► safe reply instead
+                                   │
+                                   ▼
+                    { conversationId, response, sources }
+```
+
+| File (`ai_assistant/`) | Role |
+|---|---|
+| `knowledge/` | The knowledge base: markdown guides per role (`student/`, `mentor/`, `admin/`, `general/`) |
+| `knowledge_base.py` | Loads the guides, reads their front matter, chunks them per `##` workflow with overlap, adds metadata |
+| `embeddings.py` | Sentence Transformers embedder (bge query instruction, normalised vectors, loaded on first use) |
+| `rag.py` | ChromaDB index: build/refresh by fingerprint, role-filtered semantic search |
+| `prompts.py` | System prompt, prompt assembly, navigation map per role, page names, fixed replies |
+| `guardrails.py` | Input cleaning, prompt-injection detection, "claims an action" check, `<think>` stripping |
+| `llm.py` | Ollama client (uses the existing `requests` package) with error mapping |
+| `conversations.py` | In-memory conversation store (per user, last turns, expiry) and rate limiter |
+| `assistant.py` | Orchestration: retrieve → prompt → generate → check |
+| `routes.py` | `POST /api/ai/chat`, `DELETE /api/ai/chat/<id>`, `GET /api/ai/status` |
+| `config.py` | `AI_*` settings with defaults |
+
+No LangChain or similar framework is used: the pipeline is about 500 lines of plain Python.
+
+### Setup
+
+1. **Install the AI packages** (in the backend virtual environment). This adds ChromaDB and Sentence Transformers; Sentence Transformers pulls in PyTorch (CPU build).
+
+   ```bash
+   pip install -r requirements-ai.txt
+   ```
+
+2. **Install Ollama and pull the model.** Get Ollama from <https://ollama.com/download> (Windows, macOS, Linux), then:
+
+   ```bash
+   ollama pull qwen3:4b       # about 2.5 GB
+   ollama list                # qwen3:4b should be listed
+   ```
+
+   Ollama runs in the background on `http://localhost:11434` once installed. On Linux, start it with `ollama serve` if it is not running as a service.
+
+3. **Build the knowledge index.** This downloads `BAAI/bge-small-en-v1.5` (about 130 MB) the first time and writes the ChromaDB index to `instance/ai_index/` (git-ignored).
+
+   ```bash
+   flask --app app ai-index
+   ```
+
+   This step is optional: the first question builds the index automatically, but then takes 30–60 seconds longer.
+
+4. **Start the backend** as usual (`flask --app app run --debug`) and click the question-mark button in the bottom-right corner of any dashboard page.
+
+ChromaDB needs no server: it is an embedded database inside the backend process. Anonymous telemetry is turned off.
+
+### Configuration
+
+All settings are optional; add them to `.env` to change them.
+
+| Variable | Default | Purpose |
+|----------|---------|---------|
+| `AI_ENABLED` | `true` | `false` turns the assistant off (its endpoints answer 503). |
+| `AI_OLLAMA_URL` | `http://localhost:11434` | Ollama server. |
+| `AI_MODEL` | `qwen3:4b` | Ollama model. Any chat model works, e.g. `qwen3:8b` for better answers on stronger machines. |
+| `AI_TEMPERATURE` | *(model default)* | Sampling temperature. Empty uses the model's own tuned value (Qwen3 recommends 0.6 for thinking models; near-greedy settings can make them repeat themselves). |
+| `AI_THINK` | `auto` | Thinking mode. `auto` turns it on for models with Ollama's "thinking" capability; `true` / `false` force it. See the note below. |
+| `AI_MAX_ANSWER_TOKENS` / `AI_THINKING_TOKENS` | `0` / `6000` | `0` means **no token limit**: the model answers until it is done, and only `AI_REQUEST_TIMEOUT` bounds it. A positive number caps the answer, and a thinking model then gets `AI_THINKING_TOKENS` on top for its reasoning. |
+| `AI_CONTEXT_TOKENS` | `12288` | Model context window: the prompt (about 2–3k tokens) plus the reasoning and answer. With a token cap, keep it larger than the cap; raise it if very long answers lose track of the question. |
+| `AI_REQUEST_TIMEOUT` | `120` | Seconds to wait for Ollama. CPU-only machines need more time. |
+| `AI_EMBEDDING_MODEL` | `BAAI/bge-small-en-v1.5` | Sentence Transformers model. Changing it rebuilds the index. |
+| `AI_CHROMA_DIR` | `instance/ai_index` | Where the vector index is stored. Use an absolute path. |
+| `AI_KNOWLEDGE_DIR` | `ai_assistant/knowledge` | Folder with the guides. |
+| `AI_TOP_K` | `5` | Guide chunks given to the model per question. |
+| `AI_MIN_RELEVANCE` | `0.55` | Minimum cosine similarity for a chunk to count. Calibrated for bge-small: real questions score 0.62–0.90, off-topic ones below 0.52. |
+| `AI_CHUNK_CHARS` / `AI_CHUNK_OVERLAP` | `1200` / `200` | Chunk size and overlap (characters) for long sections. |
+| `AI_MAX_MESSAGE_CHARS` | `1000` | Longest question accepted. |
+| `AI_HISTORY_TURNS` | `4` | Earlier question/answer pairs sent with a follow-up. |
+| `AI_CONVERSATION_TTL_MINUTES` / `AI_MAX_CONVERSATIONS` | `120` / `1000` | How long and how many conversations are kept in memory. |
+
+**About `qwen3:4b` and thinking.** The `qwen3:4b` tag in Ollama is **Qwen3-4B-2507**, a model that always reasons before answering. Asked not to think (`think: false`), it still reasons, but writes the reasoning into the answer and can run out of tokens before it answers. So with `AI_THINK=auto` the assistant asks Ollama for `think: true`: the reasoning arrives in a separate field, which is discarded, and only the answer is shown. On the development machine an answer took about 6–15 seconds (about 85 tokens per second); slower machines, especially CPU-only ones, take longer (raise `AI_REQUEST_TIMEOUT`). For faster answers, use a non-thinking (instruct) Qwen3 build or another chat model via `AI_MODEL`; `auto` then leaves thinking off.
+
+### Updating the knowledge base
+
+The guides in `ai_assistant/knowledge/` are the assistant's **only** source of truth. Update them whenever a page, button or workflow changes.
+
+```markdown
+---
+title: Finding a mentor
+audience: student            # student, mentor, admin, a comma list (student, mentor), or all
+category: mentors
+---
+
+## How do I find a mentor?
+
+1. Click **Find Mentors** in the sidebar.
+2. ...
+```
+
+- One `##` heading is one workflow; phrase it like a user's question. The heading becomes the chunk's `workflow` metadata.
+- Write UI names exactly as the app shows them, in **bold**. `tests/test_ai_assistant.py` fails if a bold name does not appear in `frontend/src`, if a sidebar page of a role is undocumented, or if the navigation in `prompts.py` no longer matches `DashboardLayout.vue`.
+- Document missing features as missing (see `general/not-available.md`) so the assistant says so instead of guessing.
+- `audience` controls who can ever retrieve a guide. A guide for `admin` is never shown to students or mentors.
+
+After editing, run `flask --app app ai-index` (or `flask --app app ai-index --force`). The index also refreshes itself automatically on the next question, because it stores a fingerprint of the guides, chunk settings and embedding model.
+
+### Security and privacy
+
+- **Identity:** the role and user id come from the JWT and the database (`roles_required`). Role or id fields in the request body are ignored. Suspended accounts get 401.
+- **Role isolation:** retrieval filters on the chunk's `role_<role>` metadata *inside* ChromaDB, and the results are checked again. Other roles' guides never reach the prompt. The system prompt also lists only the user's own pages.
+- **No data access:** the assistant has no tools and no database access, so it cannot reveal another user's data or perform operations.
+- **Prompt injection:**
+  - Obvious attempts ("ignore previous instructions", "reveal your prompt", "act as admin", …) get a fixed reply and never reach the model.
+  - The question is wrapped in `<question>` tags, and the delimiter tags are stripped from user input.
+  - The system prompt tells the model to treat it as a question only.
+- **No false claims:** an answer that says it sent, cancelled, approved… something is replaced.
+- **Errors:** users only see generic messages. Ollama URLs, stack traces and model errors go to the server log.
+- **Minimal storage:** conversations hold only the user id and the last few questions and answers, in server memory, for 2 hours. No names, emails or profile data are stored or sent to the model. The browser keeps the visible chat in `sessionStorage` and clears it on logout.
+- **Abuse:** questions are limited to 1000 characters and 20 per user per minute.
+
+---
+
 ## API overview
 
 The full reference is in **[API.md](API.md)** and **[swagger.yaml](swagger.yaml)** (OpenAPI 3; open it in <https://editor.swagger.io>, which is allowed by `CORS_ORIGINS`).
@@ -230,6 +377,7 @@ The full reference is in **[API.md](API.md)** and **[swagger.yaml](swagger.yaml)
 | `/api/mentor/*` | mentor | profile, availability, requests, mentees, chat, meetings, sessions, dashboard |
 | `/api/admin/*` | admin | mentor applications, mentors, mentees, account status, overview, participation, concerns |
 | `/api/resources`, `/api/public/*` | public | resources, landing-page stats and featured mentors |
+| `/api/ai/*` | student / mentor / admin | AI guidance assistant: ask, clear a conversation, status |
 | `/api/uploads/avatars/<file>` | public | profile photos |
 
 Errors are JSON in the form `{ "message": "..." }`, with status 400 (validation), 401 (not signed in), 403 (wrong role or incomplete profile), 404, or 409 (conflict, for example the mentorship has ended).
@@ -246,6 +394,17 @@ pytest tests/test_student_mentor_api.py tests/test_admin_api.py -v
 - These suites build a fresh app with a temporary SQLite database for each test, so **no running server is needed**. They cover profiles, requests, chat and receipts, the live Socket.IO events (with Flask-SocketIO's test client), meetings, ending mentorships, availability, reminders, the admin APIs and more.
 - `tests/test_auth.py` sends **real HTTP requests**. Start the server first with `flask --app app seed` and then `python app.py`, and run `pytest tests/test_auth.py -v` in another terminal.
 - Reminder emails in tests are captured in `app.extensions["mail_outbox"]`, so none are actually sent.
+- `tests/test_ai_assistant.py` covers the AI assistant. It needs **no Ollama and no model download**: a hashing embedder and a fake model stand in. It checks:
+  - authentication, input validation and role-based retrieval,
+  - follow-ups, unknown questions, prompt injection, the "never claims an action" check, and Ollama, model, timeout and retrieval failures,
+  - that the guides match the real frontend.
+
+  The ChromaDB tests skip themselves if `chromadb` is not installed. To also test the real model, set `AI_LIVE_TESTS=1` (with Ollama running): it asks real questions per role and checks the answers use the real page names and never claim actions.
+
+  ```bash
+  pytest tests/test_ai_assistant.py -v
+  AI_LIVE_TESTS=1 pytest tests/test_ai_assistant.py -v -k live    # PowerShell: $env:AI_LIVE_TESTS=1; pytest ...
+  ```
 
 ---
 
@@ -261,6 +420,7 @@ backend/
 ├── notifications.py   send_email() (SMTP), reminder emails, background checker
 ├── realtime.py        Socket.IO live chat: connection auth, rooms, pushed message / tick / unread events
 ├── seed.py            career goals, skills, skill-goal links, admin account
+├── ai_assistant/      AI guidance assistant (RAG + Ollama); knowledge/ holds its guides. See "AI guidance assistant"
 ├── routes/
 │   ├── auth.py        register / login / me
 │   ├── account.py     options, account settings, photos, unread count
@@ -272,5 +432,5 @@ backend/
 ├── tests/             pytest suites (conftest.py puts backend/ on the import path)
 ├── instance/          SQLite database and uploads
 ├── API.md, swagger.yaml
-└── requirements.txt, .env.example
+└── requirements.txt, requirements-ai.txt, .env.example
 ```

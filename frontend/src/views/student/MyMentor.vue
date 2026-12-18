@@ -50,6 +50,7 @@
             <RouterLink :to="{ path: '/student/messages', query: { mentorship: e.mentorshipId } }" class="btn btn-primary btn-sm"><MessageSquare /> Open chat</RouterLink>
             <RouterLink :to="`/student/mentors/${e.mentor.id}`" class="btn btn-outline btn-sm">View profile</RouterLink>
             <span class="grow" />
+            <RouterLink :to="{ path: '/student/report', query: { mentorship: e.mentorshipId } }" class="btn btn-ghost btn-sm" :title="`Report ${e.mentor.name} to the administrator`"><Flag /> Report</RouterLink>
             <button type="button" class="btn btn-danger-outline btn-sm" @click="askEnd(e)"><UserX /> End mentorship</button>
           </div>
         </section>
@@ -68,6 +69,7 @@
               </div>
               <StatusBadge :status="e.status" />
               <RouterLink :to="{ path: '/student/messages', query: { mentorship: e.mentorshipId } }" class="btn btn-ghost btn-sm" :title="`Read your chat with ${e.mentor.name}`"><MessageSquare /> View chat</RouterLink>
+              <RouterLink :to="{ path: '/student/report', query: { mentorship: e.mentorshipId } }" class="btn btn-ghost btn-sm" :title="`Report ${e.mentor.name} to the administrator`"><Flag /> Report</RouterLink>
             </div>
           </div>
         </section>
@@ -101,7 +103,7 @@
 
 <script setup>
 import { ref, onMounted } from 'vue'
-import { HeartHandshake, CalendarCheck, CalendarDays, Target, NotebookPen, MessageSquare, UserX, ExternalLink } from '@lucide/vue'
+import { HeartHandshake, CalendarCheck, CalendarDays, Target, NotebookPen, MessageSquare, UserX, ExternalLink, Flag } from '@lucide/vue'
 import UiAvatar from '@/components/ui/UiAvatar.vue'
 import UiModal from '@/components/ui/UiModal.vue'
 import StatusBadge from '@/components/ui/StatusBadge.vue'

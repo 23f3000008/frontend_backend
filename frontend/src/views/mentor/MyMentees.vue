@@ -40,6 +40,7 @@
           <button type="button" class="btn btn-outline btn-sm" :disabled="!m.studentId" @click="openProfile(m)"><UserRound /> View profile</button>
           <RouterLink to="/mentor/sessions" class="btn btn-outline btn-sm"><CalendarDays /> View sessions</RouterLink>
           <span class="grow" />
+          <RouterLink :to="{ path: '/mentor/report', query: { mentorship: m.id } }" class="btn btn-ghost btn-sm" :title="`Report ${m.name} to the administrator`"><Flag /> Report</RouterLink>
           <button type="button" class="btn btn-danger-outline btn-sm" @click="askEnd(m)"><UserX /> End mentoring</button>
         </div>
       </div>
@@ -89,7 +90,7 @@
 
 <script setup>
 import { ref, onMounted } from 'vue'
-import { Info, CalendarDays, Target, NotebookPen, MessageSquare, UserRound, UserX } from '@lucide/vue'
+import { Info, CalendarDays, Target, NotebookPen, MessageSquare, UserRound, UserX, Flag } from '@lucide/vue'
 import UiModal from '@/components/ui/UiModal.vue'
 import UiAvatar from '@/components/ui/UiAvatar.vue'
 import StatusBadge from '@/components/ui/StatusBadge.vue'

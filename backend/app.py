@@ -5,6 +5,7 @@ from flask_cors import CORS
 from sqlalchemy import event
 from sqlalchemy.engine import Engine
 
+import ai_assistant
 import migrations
 import notifications
 import realtime
@@ -32,6 +33,7 @@ def create_app(config_class=Config):
 
     for bp in BLUEPRINTS:
         app.register_blueprint(bp)
+    ai_assistant.init_app(app)  # AI guidance assistant: /api/ai/* and the `ai-index` command
 
     with app.app_context():
         db.create_all()

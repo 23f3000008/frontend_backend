@@ -26,6 +26,7 @@ const routes = [
       { path: 'mentors/:id/request', name: 'send-request', component: () => import('@/views/student/SendRequest.vue'), meta: { title: 'Send Request' } },
       { path: 'requests', name: 'my-requests', component: () => import('@/views/student/MyRequests.vue'), meta: { title: 'My Requests' } },
       { path: 'messages', name: 'messages', component: () => import('@/views/student/SessionView.vue'), meta: { title: 'Messages' } },
+      { path: 'report', name: 'student-report', component: () => import('@/views/shared/ReportConcern.vue'), meta: { title: 'Report a Concern' } },
       ...shared.map((r) => ({ ...r, name: 'student-' + r.name }))
     ]
   },
@@ -41,6 +42,7 @@ const routes = [
       { path: 'mentees', name: 'my-mentees', component: () => import('@/views/mentor/MyMentees.vue'), meta: { title: 'My Mentees' } },
       { path: 'messages/:id?', name: 'mentor-messages', component: () => import('@/views/mentor/MentorMessages.vue'), meta: { title: 'Messages' } },
       { path: 'sessions', name: 'sessions', component: () => import('@/views/mentor/SessionsView.vue'), meta: { title: 'Sessions' } },
+      { path: 'report', name: 'mentor-report', component: () => import('@/views/shared/ReportConcern.vue'), meta: { title: 'Report a Concern' } },
       ...shared.map((r) => ({ ...r, name: 'mentor-' + r.name }))
     ]
   },

@@ -48,6 +48,7 @@ The frontend gets all of its data from the backend; it has no dummy data. **Star
 - Overview and participation dashboards, and reports (concerns).
 
 **For everyone**
+- **AI guide:** a chat assistant on every dashboard page explains how to do things, step by step, for your role ("How do I find a mentor?", "How do I update my availability?"). It runs locally with Qwen3 4B (Ollama) and answers from MentorConnect's own guides; it only explains and never changes anything. Optional. See [backend/README.md](backend/README.md#ai-guidance-assistant).
 - Email reminders **a day before** and **an hour before** every booked meeting. Each user can turn these off in Settings.
 - Unread-message badge. New messages appear without reloading the page.
 
@@ -106,6 +107,18 @@ npm install
 npm run dev                       # opens http://localhost:5173
 ```
 
+### Optional: the AI guide
+
+The app works without it. To turn on the chat assistant (in the backend terminal, with the virtual environment active):
+
+```bash
+pip install -r requirements-ai.txt     # ChromaDB + Sentence Transformers (pulls in PyTorch)
+ollama pull qwen3:4b                    # install Ollama first: https://ollama.com/download
+flask --app app ai-index                # builds the knowledge index (downloads the 130 MB embedding model once)
+```
+
+Restart the backend, then click the question-mark button in the bottom-right corner of any dashboard page. Details: [backend/README.md](backend/README.md#ai-guidance-assistant).
+
 ### 4. Sign in
 
 | Role | How to get an account |
@@ -153,6 +166,7 @@ FRONTEND_URL=http://localhost:5173
 cd backend
 # with the virtual environment active
 pytest tests/test_student_mentor_api.py tests/test_admin_api.py -v
+pytest tests/test_ai_assistant.py -v     # AI guide; needs no Ollama (a fake model stands in)
 ```
 
 These tests create a temporary database for each test, so no running server is needed. `tests/test_auth.py` sends real HTTP requests, so start the backend on port 5000 first. See [backend/README.md](backend/README.md#tests).
@@ -172,10 +186,11 @@ frontend_backend/
 │   ├── notifications.py     reminder emails (SMTP) and the background checker
 │   ├── seed.py              career goals, skills, admin account
 │   ├── routes/              API endpoints: auth, account, student, mentor, admin, public
+│   ├── ai_assistant/        AI guide: RAG over knowledge/ (its guides), Ollama client, /api/ai/*
 │   ├── tests/               pytest suites
 │   ├── instance/            SQLite database and uploaded photos (created automatically)
 │   ├── API.md, swagger.yaml API documentation
-│   └── requirements.txt
+│   └── requirements.txt, requirements-ai.txt (optional AI guide)
 └── frontend/                Vue 3 single-page app → frontend/README.md
     ├── src/
     │   ├── api/             every backend call (client.js, index.js)
@@ -204,6 +219,9 @@ frontend_backend/
 | Reminder emails are not arriving | Restart the backend after editing `.env`. Check the backend log for `Email not sent` or `Could not send email` lines, and check the recipients' spam folder. Each reminder is sent only once, at its time. |
 | Port 5000 or 5173 already in use | Backend: `flask --app app run --port 5001`, then set `VITE_API_BASE_URL=http://localhost:5001/api`. Frontend: Vite picks the next free port. Add that URL to `CORS_ORIGINS`. |
 | You want a clean database | `flask --app app reset-db` (this deletes all data). |
+| The AI guide says **"offline right now"** | Ollama is not running or the model is missing. Start Ollama, and run `ollama list` to check that `qwen3:4b` is listed (else `ollama pull qwen3:4b`). |
+| The AI guide says **"not available right now"** | The AI packages are not installed: `pip install -r requirements-ai.txt` in the backend environment, then restart the backend. |
+| The AI guide's first answer is very slow | The first question loads the model and may build the knowledge index. Run `flask --app app ai-index` beforehand. Later answers are faster. |
 
 ---
 

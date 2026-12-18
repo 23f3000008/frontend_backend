@@ -15,9 +15,10 @@ This is the single-page web app for MentorConnect, built with **Vue 3** (`<scrip
 5. [Pages and roles](#pages-and-roles)
 6. [How it talks to the backend](#how-it-talks-to-the-backend)
 7. [Live chat](#live-chat)
-8. [Project structure](#project-structure)
-9. [Building for production](#building-for-production)
-10. [Troubleshooting](#troubleshooting)
+8. [AI guide (chat assistant)](#ai-guide-chat-assistant)
+9. [Project structure](#project-structure)
+10. [Building for production](#building-for-production)
+11. [Troubleshooting](#troubleshooting)
 
 ---
 
@@ -94,7 +95,7 @@ Guard rules:
   - adds `Authorization: Bearer <token>`,
   - sends JSON or multipart (photo uploads),
   - turns API errors into `Error(message)` with a `status`.
-- [`src/api/index.js`](src/api/index.js) has **every** endpoint the app uses, grouped as `authApi`, `accountApi`, `commonApi`, `studentApi`, `mentorApi` and `adminApi`. Each one has a comment naming the backend route it calls.
+- [`src/api/index.js`](src/api/index.js) has **every** endpoint the app uses, grouped as `authApi`, `accountApi`, `commonApi`, `studentApi`, `mentorApi`, `adminApi` and `aiApi`. Each one has a comment naming the backend route it calls.
 - [`src/stores/auth.js`](src/stores/auth.js) is a Pinia store for the signed-in user and token. They are kept in `localStorage` as `mc_token` and `mc_user`, and checked against `GET /auth/me` on load.
 - Uploaded photos are paths like `uploads/avatars/…`. `mediaUrl()` turns them into full backend URLs.
 
@@ -121,6 +122,25 @@ Ticks on your own messages ([`MessageTicks.vue`](src/components/ui/MessageTicks.
 
 ---
 
+## AI guide (chat assistant)
+
+Every dashboard page (student, mentor and admin) has a floating question-mark button in the bottom-right corner. It opens the **MentorConnect Guide**, a chat that explains how to do things in the app. The answers come from the backend's AI assistant; see [backend/README.md](../backend/README.md#ai-guidance-assistant) for its setup (Ollama, model, knowledge base).
+
+- [`src/components/assistant/AiAssistant.vue`](src/components/assistant/AiAssistant.vue): the button and chat window, mounted once in `DashboardLayout.vue`. It has:
+  - a welcome message, and suggested questions for the user's role and for the page they are on,
+  - user and guide message bubbles, the guides each answer is based on, a typing indicator, errors with **Try again**, and a clear-conversation button.
+
+  On phones it opens full screen.
+- [`src/components/assistant/suggestions.js`](src/components/assistant/suggestions.js): suggested questions per role, plus one per page (by route name). Pending mentors and incomplete profiles get questions about finishing their profile and approval.
+- [`src/components/assistant/FormattedText.vue`](src/components/assistant/FormattedText.vue): shows the answer's light markdown (numbered steps, bullets, **bold**) as Vue text nodes. It never uses `v-html`, so an answer cannot inject HTML.
+- [`src/composables/useAssistant.js`](src/composables/useAssistant.js): the chat state.
+  - Each question is sent with the conversation id (for follow-ups) and the current route name (`page`, context only). The role is never sent: the backend takes it from the token.
+  - The chat is kept in `sessionStorage` (`mc_ai_chat`), so it survives page changes and reloads. It is cleared on logout.
+
+The guide only explains. It never changes anything in the app.
+
+---
+
 ## Project structure
 
 ```
@@ -135,10 +155,11 @@ frontend/
     ├── router/index.js     routes and role / profile / approval guards
     ├── stores/auth.js      signed-in user (Pinia)
     ├── composables/        useLiveChat (Socket.IO live chat, unread), useMeetingJoin (Join button times),
-    │                       useOptions (skills / goals from the API), useToast
+    │                       useOptions (skills / goals from the API), useToast, useAssistant (AI guide chat)
     ├── components/
     │   ├── layout/         DashboardLayout (sidebar, top bar, unread badge), AppLogo
     │   ├── ui/             avatar, badges, toggle, modal, tabs, charts, message ticks, toasts…
+    │   ├── assistant/      AiAssistant (floating AI guide), FormattedText, suggestions
     │   └── …               MentorCard, ChipPicker, ProfilePhotoEditor, StudentProfileModal
     ├── views/
     │   ├── public/         Landing, Login, Signup

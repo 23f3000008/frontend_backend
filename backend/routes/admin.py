@@ -568,7 +568,11 @@ def _concern_payload(c):
         "status": c.status,
         "mentee": mentee,
         "mentor": mentor,
-        "details": c.issue_summary,
+        "reporter": c.reporter.name,
+        "reportedUser": c.reported_user.name,
+        "reportedRole": c.reported_user.role.capitalize(),
+        # reports filed from the app are "<reason>\n<description>": the reason is already the title
+        "details": c.issue_summary.partition("\n")[2].strip() or c.issue_summary,
         "notes": c.admin_notes or "",
         "timeline": timeline,
     }

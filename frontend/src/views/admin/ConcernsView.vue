@@ -33,7 +33,8 @@
           <div class="flex items-start justify-between gap-3">
             <div>
               <h2>{{ cur.type }}</h2>
-              <p class="small muted mt-1">Reporter: {{ cur.reporterType }} · Reported on {{ cur.reportedOn }}</p>
+              <p class="small muted mt-1">Reporter: {{ cur.reporterType }}<template v-if="cur.reporter"> ({{ cur.reporter }})</template> · Reported on {{ cur.reportedOn }}</p>
+              <p v-if="cur.reportedUser" class="small mt-1">Reported user: <b>{{ cur.reportedUser }}</b> <span class="muted">({{ cur.reportedRole }})</span></p>
             </div>
             <StatusBadge :status="cur.status" />
           </div>

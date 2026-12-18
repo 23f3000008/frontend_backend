@@ -15,11 +15,12 @@ This is the reference for every endpoint of the MentorConnect backend, grouped b
 9. [Mentor APIs](#mentor-apis)
 10. [Admin APIs](#admin-apis)
 11. [Public and resources APIs](#public-and-resources-apis)
-12. [Live chat and read receipts](#live-chat-and-read-receipts)
-13. [Meeting reminder emails](#meeting-reminder-emails)
-14. [Schema changes (`migrations.py`)](#schema-changes-migrationspy)
-15. [Frontend wiring](#frontend-wiring)
-16. [Endpoint index](#endpoint-index)
+12. [AI assistant APIs](#ai-assistant-apis)
+13. [Live chat and read receipts](#live-chat-and-read-receipts)
+14. [Meeting reminder emails](#meeting-reminder-emails)
+15. [Schema changes (`migrations.py`)](#schema-changes-migrationspy)
+16. [Frontend wiring](#frontend-wiring)
+17. [Endpoint index](#endpoint-index)
 
 ---
 
@@ -130,6 +131,8 @@ Role: `student` or `mentor`. None of these have the profile gate.
 | Upload photo | `POST /account/photo` (**any role**, including admin) | multipart `photo`: PNG, JPG, GIF or WebP (checked by its content), ≤2 MB | `{ user }` with `avatar: "uploads/avatars/<file>"` | file saved in `UPLOAD_FOLDER/avatars` (old file deleted), update `users.user_photo` | ProfilePhotoEditor (MentorProfile, StudentProfile, Settings) |
 | Remove photo | `DELETE /account/photo` (**any role**) | — | `{ user }` with `avatar: null` | delete the file, clear `users.user_photo` | ProfilePhotoEditor |
 | Serve photo | `GET /uploads/avatars/:file` (public) | — | the image (cached for 1 day) | — | UiAvatar (via `mediaUrl()`) |
+| Report page data | `GET /reports` (profile gate; mentors must be approved) | — | `{ reasons[], reportable[{ mentorshipId, name, avatar, role, status, startDate, endDate }], reports[{ id, reason, details, reportedUser, reportedRole, mentorshipId, reportedOn, status }] }`. `reportable`: a student's mentors / a mentor's mentees from current and past mentorships (one entry per person, latest mentorship). `reports`: only this user's own reports, newest first. | read `mentorship`, `concern_report` | ReportConcern (student and mentor) |
+| Report a concern | `POST /reports` (profile gate; mentors must be approved) | `{ mentorshipId, reason (one of reasons), details 20–2000 chars }` | 201 report. 404 if the mentorship is not the user's own; 409 if the user already has an Open / Under review report about that person. | insert `concern_report` (reported user = the other side of the mentorship, `issue_summary` = `"<reason>\n<details>"`, status Open) | ReportConcern, Report buttons on MyMentor and MyMentees |
 
 ---
 
@@ -238,14 +241,14 @@ Role: `admin`.
 | All mentees | `GET /admin/mentees` | — | `[{ id (studentId), userId, name, email, avatar, accountStatus, academicLevel, programme, careerGoal, skills[], status (active\|pending\|completed\|unmatched), mentor, progress, nextSession }]` | read students | AllMentees |
 | Student profile | `GET /admin/students/:studentId` | — | student profile plus `accountStatus` | read `student` | StudentProfileModal |
 | Suspend / reactivate | `PATCH /admin/users/:id/status` (`:id` = mentorId or studentId, depending on `role`) | `{ role: "mentor"\|"student", accountStatus: "active"\|"suspended" }` | `{ id, userId, role, name, accountStatus }` | update `users.account_status` | AllMentors, AllMentees |
-| Concerns | `GET /admin/concerns` | — | `[{ id, type, reporterType, reportedOn, status, mentee, mentor, details, notes, timeline[] }]`, newest first | read `concern_report` | ConcernsView |
+| Concerns | `GET /admin/concerns` | — | `[{ id, type, reporterType, reporter, reportedUser, reportedRole, reportedOn, status, mentee, mentor, details, notes, timeline[] }]`, newest first | read `concern_report` | ConcernsView |
 | Update concern | `PATCH /admin/concerns/:id` | `{ status?: "Open"\|"Under review"\|"Resolved", notes? ≤2000 }` | concern | update `concern_report.status`, `admin_notes` | ConcernsView |
 
 **Rules**
 - A mentor appears as a *pending application* once their profile is complete.
 - Only pending applications can be decided; deciding again or reversing a decision gives 409. Only complete profiles can be approved. `changes_requested` is not supported (400).
 - Without `status`, all applications are listed (the admin page filters by tab). `checklist` is derived from the profile.
-- Concerns: `type` is the first sentence of `issue_summary`, and `timeline` is the submission plus the current status (the table has no title and no status history). There is no endpoint that creates a report yet.
+- Concerns: `type` is the first line (or sentence) of `issue_summary`, and `timeline` is the submission plus the current status (the table has no title and no status history). Students and mentors create reports with `POST /reports`, which stores `"<reason>\n<details>"`: `type` is then the reason and `details` the description.
 
 ---
 
@@ -256,6 +259,36 @@ Role: `admin`.
 | Resources | `GET /resources?category=` | student, mentor (no profile gate) | `[{ id, title, category, type, mins, thumb }]`. `category` empty or `All` returns everything. The list is fixed in `routes/public.py`; `thumb` is a frontend image key. | ResourcesView |
 | Public stats | `GET /public/stats` | no login | `{ mentors, areas, sessions, feedback: null }` | not displayed yet |
 | Featured mentors | `GET /public/mentors` | no login | up to 4 `{ id, name, avatar, title, company, tags[], available }` | LandingView |
+
+---
+
+## AI assistant APIs
+
+The MentorConnect Guide (`backend/ai_assistant/`) answers "how do I…" questions from the app's own guides (RAG: bge-small embeddings in ChromaDB, answers by Qwen3 through Ollama). It only explains: it has no tools, never reads or changes app data, and the user's role comes from the token. Setup: [README.md](README.md#ai-guidance-assistant).
+
+| API | Method & endpoint | Access | Request | Response | Frontend |
+|---|---|---|---|---|---|
+| Ask | `POST /ai/chat` | student, mentor, admin (no profile gate) | `{ message, conversationId?, page? }` | `{ conversationId, response, sources: [{ title, source }] }` | AiAssistant (floating button) |
+| Clear conversation | `DELETE /ai/chat/:conversationId` | student, mentor, admin | – | `{ message: "Conversation cleared" }` (idempotent; only the user's own) | AiAssistant |
+| Status | `GET /ai/status` | student, mentor, admin | – | `{ enabled, available }` | AiAssistant |
+
+- `message`: 1–1000 characters (`AI_MAX_MESSAGE_CHARS`). Control characters and prompt delimiters are removed.
+- `conversationId`: from an earlier answer, for follow-ups (`conversation_id` is accepted too). The server keeps the last `AI_HISTORY_TURNS` question/answer pairs in memory for `AI_CONVERSATION_TTL_MINUTES`. An unknown, expired or other user's id silently starts a new conversation.
+- `page`: the frontend route name (for example `find-mentors`). It only adds context and is ignored if it is not one of the user's pages.
+- `response` is light markdown: numbered steps and **bold** UI names.
+- `sources` lists the guides used. It is empty for fixed answers: greetings, questions the guides don't cover ("I couldn't find anything about that…"), refused prompt-injection attempts, and answers replaced because they claimed to have done something.
+- At most 20 messages per user per minute.
+
+| Status | When |
+|---|---|
+| 400 | Empty, non-string or too long `message`; body is not a JSON object |
+| 401 | Missing, invalid or expired token; suspended account |
+| 429 | More than 20 messages in a minute |
+| 500 | The knowledge base could not be built or searched |
+| 502 | The model failed or timed out (`AI_REQUEST_TIMEOUT`) |
+| 503 | `AI_ENABLED=false`, AI packages not installed, Ollama not reachable, or the model is not pulled |
+
+Error messages are always the generic `{ "message": "..." }`; details only go to the server log.
 
 ---
 
@@ -383,3 +416,8 @@ These are applied automatically at start-up, or with `flask --app app migrate`. 
 | 56 | GET | `/resources` | student, mentor |
 | 57 | GET | `/public/stats` | public |
 | 58 | GET | `/public/mentors` | public |
+| 59 | POST | `/ai/chat` | student, mentor, admin |
+| 60 | DELETE | `/ai/chat/:conversationId` | student, mentor, admin |
+| 61 | GET | `/ai/status` | student, mentor, admin |
+| 62 | GET | `/reports` | student, mentor |
+| 63 | POST | `/reports` | student, mentor |

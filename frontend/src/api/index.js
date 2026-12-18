@@ -189,6 +189,33 @@ export const mentorApi = {
 }
 
 
+/* ---------------- Reporting a concern: students and mentors (backend/routes/reports.py) ---------------- */
+export const reportsApi = {
+  // GET /reports -> { reasons: [text], reportable: [{ mentorshipId, name, avatar, role, status, startDate, endDate }],
+  //                   reports: [{ id, reason, details, reportedUser, reportedRole, mentorshipId, reportedOn, status }] }
+  //   a student can report their mentors, a mentor their mentees (current or past mentorships)
+  get: () => http({ url: '/reports' }),
+
+  // POST /reports  { mentorshipId, reason, details } -> report   (409 if an open report about that person exists)
+  create: (data) => http({ url: '/reports', method: 'POST', data })
+}
+
+
+/* ---------------- AI guidance assistant (backend/ai_assistant/routes.py) ---------------- */
+export const aiApi = {
+  // POST /ai/chat  { message, conversationId?, page? } -> { conversationId, response, sources: [{ title, source }] }
+  //   page = current route name (context only); the role always comes from the token
+  chat: (message, conversationId, page) =>
+    http({ url: '/ai/chat', method: 'POST', data: { message, ...(conversationId ? { conversationId } : {}), ...(page ? { page } : {}) } }),
+
+  // DELETE /ai/chat/:conversationId -> { message }
+  clear: (conversationId) => http({ url: `/ai/chat/${encodeURIComponent(conversationId)}`, method: 'DELETE' }),
+
+  // GET /ai/status -> { enabled, available }
+  status: () => http({ url: '/ai/status' })
+}
+
+
 /* ---------------- Admin (backend/routes/admin.py) ---------------- */
 export const adminApi = {
   // GET /admin/mentor-applications?status=   (all applications when status is empty)
